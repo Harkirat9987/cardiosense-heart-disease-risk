@@ -26,7 +26,33 @@ Replace `YOUR-USERNAME` with your GitHub username.
 
 The app trains the model automatically if `artifacts/models/cardiosense_model.joblib` is not present, so generated model artifacts do not need to be committed.
 
-## 3. Files Required by the Host
+## 3. Configure Admin Login
+
+The Admin page allows a CSV upload, dataset append/replace, and model retraining.
+
+Default demo credentials:
+
+```text
+Username: admin
+Password: CardioSense@2026
+```
+
+For a public deployment, set stronger credentials in Streamlit Cloud:
+
+1. Open the deployed app settings.
+2. Go to **Secrets**.
+3. Add:
+
+```toml
+ADMIN_USERNAME = "admin"
+ADMIN_PASSWORD = "your-strong-password"
+```
+
+4. Save and reboot the app.
+
+Uploaded data on Streamlit Cloud is runtime-local and may reset after restart or redeployment. For permanent dataset updates, commit the updated `data/heart_disease.csv` to GitHub.
+
+## 4. Files Required by the Host
 
 - `app.py`
 - `requirements.txt`
@@ -34,7 +60,6 @@ The app trains the model automatically if `artifacts/models/cardiosense_model.jo
 - `data/heart_disease.csv`
 - `.streamlit/config.toml`
 
-## 4. After Deployment
+## 5. After Deployment
 
 Use the deployed app URL in your project viva or report appendix. Keep the report PDF separately as the official institute submission.
-

@@ -12,8 +12,16 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from cardiosense.config import ARTIFACTS_DIR, DB_PATH, MODEL_PATH
-from cardiosense.data import feature_options, load_dataset, summarize_dataset
+from cardiosense.auth import DEFAULT_ADMIN_PASSWORD, DEFAULT_ADMIN_USERNAME, verify_admin_login
+from cardiosense.config import ARTIFACTS_DIR, DATA_PATH, DB_PATH, MODEL_PATH
+from cardiosense.data import (
+    clean_dataset_frame,
+    feature_options,
+    load_dataset,
+    merge_dataset,
+    save_dataset,
+    summarize_dataset,
+)
 from cardiosense.db import init_db, load_prediction_history, save_prediction
 from cardiosense.modeling import load_artifact, predict_patient, train_and_save
 from cardiosense.risk import risk_band, validate_patient_input
@@ -186,6 +194,95 @@ def history_page() -> None:
     st.dataframe(history, use_container_width=True, hide_index=True)
 
 
+def safe_streamlit_secrets() -> dict[str, str]:
+    try:
+        return {
+            "ADMIN_USERNAME": st.secrets.get("ADMIN_USERNAME", DEFAULT_ADMIN_USERNAME),
+            "ADMIN_PASSWORD": st.secrets.get("ADMIN_PASSWORD", DEFAULT_ADMIN_PASSWORD),
+        }
+    except Exception:
+        return {}
+
+
+def admin_page(df: pd.DataFrame) -> None:
+    st.header("Admin: Dataset Update")
+    st.info(
+        "Upload a CSV with the required heart disease columns. The app validates the file, updates the local "
+        "dataset, and retrains the model immediately."
+    )
+    st.caption(
+        "On Streamlit Cloud, uploaded data is stored in the app runtime and may reset after redeployment or restart. "
+        "For a permanent update, commit the updated CSV to GitHub."
+    )
+
+    if not st.session_state.get("admin_authenticated", False):
+        with st.form("admin_login"):
+            username = st.text_input("Admin username")
+            password = st.text_input("Admin password", type="password")
+            submitted = st.form_submit_button("Login")
+        if submitted:
+            if verify_admin_login(username, password, safe_streamlit_secrets()):
+                st.session_state["admin_authenticated"] = True
+                st.success("Admin login successful.")
+                st.rerun()
+            else:
+                st.error("Invalid admin credentials.")
+        return
+
+    cols = st.columns(3)
+    summary = summarize_dataset(df)
+    cols[0].metric("Current records", summary["records"])
+    cols[1].metric("Positive cases", summary["positive_cases"])
+    cols[2].metric("Positive rate", f"{summary['positive_rate']:.1%}")
+
+    if st.button("Logout"):
+        st.session_state["admin_authenticated"] = False
+        st.rerun()
+
+    mode_label = st.radio(
+        "Update mode",
+        ["Append uploaded rows", "Replace entire dataset"],
+        horizontal=True,
+    )
+    mode = "append" if mode_label.startswith("Append") else "replace"
+    uploaded_file = st.file_uploader("Upload updated CSV", type=["csv"])
+
+    if uploaded_file is None:
+        st.write("Required columns:")
+        st.code(",".join([*df.columns]), language="text")
+        return
+
+    try:
+        uploaded_df = pd.read_csv(uploaded_file)
+        cleaned_upload = clean_dataset_frame(uploaded_df)
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+    except Exception as exc:
+        st.error(f"Could not read CSV: {exc}")
+        return
+
+    merged = merge_dataset(df, cleaned_upload, mode)
+    st.success(f"Upload validated: {len(cleaned_upload)} usable rows.")
+    st.dataframe(cleaned_upload.head(20), use_container_width=True, hide_index=True)
+
+    new_summary = summarize_dataset(merged)
+    st.write(
+        f"After this update the dataset will contain {new_summary['records']} rows "
+        f"with {new_summary['positive_cases']} positive cases."
+    )
+
+    confirm = st.checkbox("I confirm this dataset is labelled and ready for training.")
+    if st.button("Update dataset and retrain model", type="primary", disabled=not confirm):
+        save_dataset(merged, DATA_PATH)
+        with st.spinner("Retraining model with updated dataset..."):
+            train_and_save(DATA_PATH)
+        cached_dataset.clear()
+        cached_artifact.clear()
+        st.success("Dataset updated and model retrained successfully.")
+        st.rerun()
+
+
 def about_page() -> None:
     st.header("About and Limitations")
     st.write(
@@ -210,7 +307,14 @@ def main() -> None:
 
     page = st.sidebar.radio(
         "Navigation",
-        ["Dashboard", "Model Performance", "Predict Risk", "Prediction History", "About"],
+        [
+            "Dashboard",
+            "Model Performance",
+            "Predict Risk",
+            "Prediction History",
+            "Admin",
+            "About",
+        ],
     )
     if page == "Dashboard":
         dashboard_page(df)
@@ -220,6 +324,8 @@ def main() -> None:
         prediction_page()
     elif page == "Prediction History":
         history_page()
+    elif page == "Admin":
+        admin_page(df)
     else:
         about_page()
 

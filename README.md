@@ -58,6 +58,19 @@ GitHub Pages cannot run this Streamlit/Python app directly. Push the project to 
 
 See [DEPLOYMENT.md](DEPLOYMENT.md) for the exact steps.
 
+## Admin Dataset Updates
+
+The app includes an Admin page for uploading an updated CSV, appending or replacing rows, and retraining the model.
+
+Default demo credentials:
+
+```text
+Username: admin
+Password: CardioSense@2026
+```
+
+Change these in Streamlit Cloud secrets before using the app publicly.
+
 ## Run Tests
 
 ```powershell
